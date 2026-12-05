@@ -24,20 +24,20 @@ jobs:
           sudo apt-get install -y zip unzip build-essential ccache libltdl-dev libssl-dev autoconf libtool pkg-config zlib1g-dev cmake libffi-dev libsqlite3-dev
           pip install buildozer cython==0.29.36
 
-      - name: SDK + лицензии + компоненты под API 36
+      - name: SDK, лицензии и компоненты
         run: |
           SDK=$HOME/.buildozer/android/platform/android-sdk
           mkdir -p $SDK/licenses
           printf '8933bad161af4178b1185d1a37fbf41ea5269c55\nd56f51874194531eab33b719c8ef31f911\n24333f8a63b6825ea9c5514f83c2829b004d1fee\n' > $SDK/licenses/android-sdk-license
           printf '84831b9409646a918e30573bab4c9c91346d8abd\n' > $SDK/licenses/android-sdk-preview-license
-          mkdir -p $SDK/cmdline-tools
           cd /tmp
           wget -q https://dl.google.com/android/repository/commandlinetools-linux-6514223_latest.zip
-          unzip -q commandlinetools-linux-6514223_latest.zip -d $SDK/cmdline-tools/tmpclt
+          unzip -q commandlinetools-linux-6514223_latest.zip -d $SDK
           rm commandlinetools-linux-6514223_latest.zip
-          yes | $SDK/cmdline-tools/tmpclt/cmdline-tools/bin/sdkmanager --sdk_root=$SDK platform-tools > /dev/null
-          yes | $SDK/cmdline-tools/tmpclt/cmdline-tools/bin/sdkmanager --sdk_root=$SDK "build-tools;36.0.0" "platforms;android-36" > /dev/null || \
-          yes | $SDK/cmdline-tools/tmpclt/cmdline-tools/bin/sdkmanager --sdk_root=$SDK "build-tools;37.0.0" "platforms;android-36" > /dev/null
+          mv $SDK/cmdline-tools $SDK/tools
+          SDKM=$SDK/tools/bin/sdkmanager
+          yes | $SDKM --sdk_root=$SDK platform-tools > /dev/null
+          yes | $SDKM --sdk_root=$SDK "build-tools;34.0.0" "platforms;android-34" "platforms;android-36" > /dev/null
           echo "Установлено:"; ls $SDK/build-tools $SDK/platforms
 
       - name: Сгенерировать buildozer.spec
@@ -55,7 +55,6 @@ jobs:
           fullscreen = 0
           android.api = 36
           android.minapi = 24
-          android.ndk = 29
           android.archs = arm64-v8a
           android.skip_update = True
           android.accept_sdk_license = True
@@ -67,7 +66,7 @@ jobs:
           warn_on_root = 1
           EOF
 
-      - name: Сборка APK (первый запуск 30-50 минут)
+      - name: Сборка APK (30-50 минут)
         run: |
           set +e
           yes | buildozer -v android debug 2>&1 | tee build_log.txt
