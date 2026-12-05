@@ -1,20 +1,48 @@
 name: Сборка APK
+
 on:
   workflow_dispatch:
   push:
+
 jobs:
   build:
     runs-on: ubuntu-latest
     env:
       JAVA_HOME: /usr/lib/jvm/temurin-17-jdk-amd64
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - name: Скачать проект
+        uses: actions/checkout@v4
+
+      - name: Питон 3.10
+        uses: actions/setup-python@v5
         with:
-          python-version: '3.10'
-      - run: pip install buildozer cython==0.29.36
-      - run: buildozer android debug
-      - uses: actions/upload-artifact@v4
+          python-version: "3.10"
+
+      - name: Установить инструменты
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y zip unzip build-essential ccache libltdl-dev libssl-dev autoconf libtool pkg-config zlib1g-dev cmake libffi-dev libsqlite3-dev
+          pip install buildozer cython==0.29.36
+
+      - name: Принять лицензии Android SDK заранее
+        run: yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null || true
+
+      - name: Сборка APK (первый раз 30-50 минут)
+        run: |
+          set -o pipefail
+          buildozer -v android debug 2>&1 | tee build_log.txt
+
+      - name: Сохранить APK как артефакт
+        uses: actions/upload-artifact@v4
         with:
           name: apk
           path: bin/*.apk
+          retention-days: 30
+
+      - name: Сохранить ПОЛНЫЙ лог, если сборка упала
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: build-log
+          path: build_log.txt
+          retention-days: 7
