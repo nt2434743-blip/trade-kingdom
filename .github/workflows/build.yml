@@ -16,7 +16,7 @@ jobs:
       - name: Питон 3.10
         uses: actions/setup-python@v5
         with:
-          python-version: "3.10"
+          python-version: '3.10'
 
       - name: Установить инструменты
         run: |
@@ -24,8 +24,18 @@ jobs:
           sudo apt-get install -y zip unzip build-essential ccache libltdl-dev libssl-dev autoconf libtool pkg-config zlib1g-dev cmake libffi-dev libsqlite3-dev
           pip install buildozer cython==0.29.36
 
-      - name: Принять лицензии Android SDK заранее
-        run: yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null || true
+      - name: Заранее принять лицензии Android SDK
+        run: |
+          mkdir -p $HOME/.buildozer/android/platform/android-sdk/licenses
+          printf '%s\n' "8933bad161af4178b1185d1a37fbf41ea5269c55" "d56f51874194531eab33b719c8ef31f911" "24333f8a63b6825ea9c5514f83c2829b004d1fee" > $HOME/.buildozer/android/platform/android-sdk/licenses/android-sdk-license
+          echo "84831b9409646a918e30573bab4c9c91346d8abd" > $HOME/.buildozer/android/platform/android-sdk/licenses/android-sdk-preview-license
+
+      - name: Закрепить версии сборки (страховка)
+        run: |
+          grep -q "^android.build_tools_version" buildozer.spec || echo "android.build_tools_version = 34.0.0" >> buildozer.spec
+          grep -q "^android.api" buildozer.spec || echo "android.api = 34" >> buildozer.spec
+          grep -q "^android.minapi" buildozer.spec || echo "android.minapi = 24" >> buildozer.spec
+          grep -q "^android.archs" buildozer.spec || echo "android.archs = arm64-v8a" >> buildozer.spec
 
       - name: Сборка APK (первый раз 30-50 минут)
         run: |
@@ -39,7 +49,7 @@ jobs:
           path: bin/*.apk
           retention-days: 30
 
-      - name: Сохранить ПОЛНЫЙ лог, если сборка упала
+      - name: Сохранить полный лог при падении
         if: failure()
         uses: actions/upload-artifact@v4
         with:
