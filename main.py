@@ -1,18 +1,62 @@
-
 # -*- coding: utf-8 -*-
 """Торговое королевство — UI на Kivy.
 Экраны: город (здания + лог) и стройка (что можно построить)."""
-import sys, os
+import os, sys, traceback
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
-from kivy.app import App
-from kivy.lang import Builder
-from kivy.uix.screenmanager import ScreenManager, Screen
-from kivy.metrics import dp
+# ---------- Ловушка аварий: ошибка показывается на экране телефона ----------
+def _crash_report(tb_text):
+    saved = None
+    for d in (os.environ.get("ANDROID_PRIVATE"), os.environ.get("ANDROID_APP_PATH"), os.getcwd()):
+        if not d:
+            continue
+        try:
+            saved = os.path.join(d, "crash_log.txt")
+            with open(saved, "w", encoding="utf-8") as f:
+                f.write(tb_text)
+            break
+        except Exception:
+            saved = None
+    try:
+        from kivy.app import App
+        from kivy.metrics import dp
+        from kivy.uix.boxlayout import BoxLayout
+        from kivy.uix.scrollview import ScrollView
+        from kivy.uix.label import Label
 
-from game import GameState, BUILDINGS
+        class CrashApp(App):
+            def build(self):
+                box = BoxLayout(orientation="vertical", padding=dp(10), spacing=dp(10))
+                head = "Ошибка запуска игры"
+                if saved:
+                    head += " (записана в crash_log.txt)"
+                box.add_widget(Label(text=head, size_hint_y=None, height=dp(34),
+                                     font_size="13sp", color=(1, 0.85, 0.3, 1)))
+                sv = ScrollView()
+                box.add_widget(sv)
+                lab = Label(text=tb_text, font_size="11sp", halign="left", valign="top",
+                            size_hint_y=None, color=(1, 1, 1, 1))
+                lab.bind(size=lambda inst, sz: setattr(inst, "text_size", (sz[0], None)),
+                         texture_size=lambda inst, ts: setattr(inst, "height", ts[1]))
+                sv.add_widget(lab)
+                return box
 
-KV = Builder.load_string(r"""
+        CrashApp(title="Ошибка").run()
+    except Exception:
+        pass
+
+try:
+    from kivy.app import App
+    from kivy.lang import Builder
+    from kivy.metrics import dp
+    from kivy.uix.screenmanager import ScreenManager, Screen
+
+    from game import GameState, BUILDINGS
+except Exception:
+    _crash_report(traceback.format_exc())
+    raise
+
+KV_SRC = r"""
 #:import dp kivy.metrics.dp
 
 <ResBar@BoxLayout>:
@@ -111,7 +155,7 @@ ScreenManager:
                 text: "Строить"
                 on_press: root.manager.current = "build"
             BigButton:
-                text: "Дальше ▶"
+                text: "Дальше"
                 background_color: 0.30, 0.55, 0.35, 1
                 on_press: root.next_turn()
 
@@ -136,10 +180,16 @@ ScreenManager:
                 height: self.minimum_height
                 spacing: dp(6)
         BigButton:
-            text: "◀ Назад в город"
+            text: "Назад в город"
             background_color: 0.45, 0.30, 0.20, 1
             on_press: root.manager.current = "city"
-""")
+"""
+
+try:
+    KV = Builder.load_string(KV_SRC)
+except Exception:
+    _crash_report(traceback.format_exc())
+    KV = None
 
 
 class CityScreen(Screen):
@@ -153,31 +203,26 @@ class CityScreen(Screen):
         grid = self.ids.buildings_grid
         grid.clear_widgets()
         if not s.buildings:
-            card = self._make_card("Город пуст", "Постройте первое здание — начните с рынка")
-            grid.add_widget(card)
+            grid.add_widget(self._make_card("Город пуст",
+                                            "Постройте первое здание — начните с рынка"))
         for key, b in s.buildings.items():
             spec = BUILDINGS[key]
             if b["done_at"] > s.turn:
-                left = b["done_at"] - s.turn
-                info = f"Стройка: ещё {left} ход(ов)"
+                info = f"Стройка: ещё {b['done_at'] - s.turn} ход(ов)"
             else:
-                inc = ", ".join(f"+{v*n}{icon}" for res, v in spec.get("income", {}).items()
-                                for n, icon in [((1, ""), )][:0]) or ""
                 parts = []
                 for res, amount in spec.get("income", {}).items():
-                    icon = {"money": "💰", "grain": "🌾"}.get(res, "")
+                    icon = {"money": "мон.", "grain": "зерн."}.get(res, res)
                     parts.append(f"+{amount * b['level']} {icon}/ход")
                 info = "  ".join(parts) or "Дохода нет"
                 if spec.get("cap"):
                     info += f"  вместимость +{spec['cap']}"
-            card = self._make_card(f"{spec['name']}  ур.{b['level']}", info)
-            grid.add_widget(card)
+            grid.add_widget(self._make_card(f"{spec['name']}  ур.{b['level']}", info))
 
         lg = self.ids.log_grid
         lg.clear_widgets()
         for line in reversed(s.log[-10:]):
-            lab = self._make_line(line)
-            lg.add_widget(lab)
+            lg.add_widget(self._make_line(line))
 
     def _make_card(self, title, info):
         from kivy.factory import Factory
@@ -200,6 +245,9 @@ class CityScreen(Screen):
 
 class BuildScreen(Screen):
     def on_pre_enter(self, *args):
+        self.refresh()
+
+    def refresh(self):
         s = App.get_running_app().state
         grid = self.ids.options_grid
         grid.clear_widgets()
@@ -207,22 +255,27 @@ class BuildScreen(Screen):
         from kivy.uix.button import Button
         from kivy.uix.boxlayout import BoxLayout
         for key, spec in BUILDINGS.items():
-            cost = ", ".join(f"{v}{icon}" for res, v in spec["cost"].items()
-                             for icon in [{"money": "💰", "wood": "🪵"}.get(res, res)])
-            income = " ".join(f"+{v}{ {'money':'💰','grain':'🌾'}.get(r,r) }/ход"
-                              for r, v in spec.get("income", {}).items())
+            cost = ", ".join(f"{v} {icon}" for res, v in spec["cost"].items()
+                             for icon in [{"money": "мон.", "wood": "дер."}.get(res, res)])
+            income = " ".join(f"+{v} {icon}/ход"
+                              for r, v in spec.get("income", {}).items()
+                              for icon in [{"money": "мон.", "grain": "зерн."}.get(r, r)])
             bt = spec["build_time"]
+            rep_note = spec.get("rep", 0)
+            rep_text = f" (+{rep_note} реп.)" if rep_note else ""
             info = f"Цена: {cost}   Доход: {income or '-'}   Стройка: {bt} х."
             card = Factory.Card()
-            card.title_label.text = f"{spec['name']} ({spec.get('rep', 0) and '+' + str(spec.get('rep', 0)) + ' реп.' or ''})"
+            card.title_label.text = f"{spec['name']}{rep_text}"
             card.info_label.text = info
 
-            row = BoxLayout(orientation="horizontal", size_hint_y=None, height=dp(72), spacing=dp(6))
+            row = BoxLayout(orientation="horizontal", size_hint_y=None,
+                            height=dp(72), spacing=dp(6))
             row.add_widget(card)
             already = s.buildings.get(key, {"level": 0})["level"]
-            btn = Button(text="Строить" if already == 0 else f"Ур.{already} → {already+1}",
+            btn = Button(text="Строить" if already == 0 else f"Ур.{already} -> {already+1}",
                          font_size=dp(12), size_hint_x=0.35,
-                         background_normal="", background_color=(0.25, 0.45, 0.70, 1))
+                         background_normal="",
+                         background_color=(0.25, 0.45, 0.70, 1))
             ok, why = s.can_build(key)
             btn.disabled = not ok
             btn.bind(on_press=lambda inst, k=key: self.do_build(k))
@@ -233,24 +286,39 @@ class BuildScreen(Screen):
         app = App.get_running_app()
         ok, why = app.state.build(key)
         if ok:
-            self.on_pre_enter()
+            self.refresh()
             self.manager.current = "city"
-            self.manager.get_screen("city").refresh()
 
 
 class KingdomApp(App):
-    title = "Торговое королевство"
     state = None
 
+    def _save_path(self):
+        try:
+            return os.path.join(self.user_data_dir, "save.json")
+        except Exception:
+            return os.path.join(os.path.dirname(os.path.abspath(__file__)), "save.json")
+
     def build(self):
-        # Загружаем сохранение, если есть
-        save_path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "save.json")
-        self.state = GameState.load(save_path)
+        self.state = GameState.load(self._save_path())
+        self.title = "Торговое королевство"
         return KV
 
+    def on_start(self):
+        # Первый экран получает on_pre_enter только при переключении,
+        # поэтому на старте обновляем его вручную.
+        self.root.get_screen("city").refresh()
+
     def on_stop(self):
-        self.state.save()
+        try:
+            self.state.save(self._save_path())
+        except Exception:
+            pass
 
 
 if __name__ == "__main__":
-    KingdomApp().run()
+    try:
+        KingdomApp().run()
+    except Exception:
+        _crash_report(traceback.format_exc())
+        raise

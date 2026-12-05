@@ -1,20 +1,18 @@
-
 # -*- coding: utf-8 -*-
 """Торговое королевство — игровой движок.
 Чистый Python: без Kivy, без библиотек. Один и тот же файл
 работает на ПК и внутри APK."""
 import json, random
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, fields
 
 # ---------- Каталог зданий ----------
-# build_time — сколько ходов идёт стройка (0 = готово сразу)
 BUILDINGS = {
     "market":  {"name": "Рынок",     "cost": {"money": 120, "wood": 10},
                 "income": {"money": 15}, "rep": 1,  "build_time": 0},
     "mill":    {"name": "Мельница",  "cost": {"money": 90, "wood": 25},
-                "income": {"grain": 12}, "build_time": 0},
+                "income": {"grain": 20}, "build_time": 0},
     "forge":   {"name": "Кузница",   "cost": {"money": 180, "wood": 40},
-                "income": {"money": 34}, "build_time": 1},
+                "income": {"money": 34}, "rep": 1, "build_time": 1},
     "tavern":  {"name": "Таверна",   "cost": {"money": 110, "wood": 30},
                 "income": {"money": 6}, "rep": 3, "build_time": 0},
     "granary": {"name": "Амбар",     "cost": {"money": 140, "wood": 50},
@@ -25,15 +23,15 @@ BUILDINGS = {
 
 EVENTS = [
     ("good", "Урожайный год: +30 зерна"),
-    ("good", "Караван привёз gifts: +60 монет"),
+    ("good", "Караван привёз подарки: +60 монет"),
     ("bad",  "Засуха: -40 зерна"),
     ("bad",  "Крысы в амбаре: -25 зерна"),
     ("bad",  "Ремонт моста: казна -50 монет"),
     ("neutral", "Гильдия купцов просит снизить цену на зерно"),
 ]
 
-REP_TITLES = [(20, "Легендарный"), (12, "Уважаемый"), (6, "Известный"),
-              (3, "Скромный"), (0, "Безвестный")]
+REP_TITLES = [(60, "Легендарный"), (30, "Уважаемый"), (15, "Известный"),
+              (5, "Скромный"), (0, "Безвестный")]
 
 
 @dataclass
@@ -45,7 +43,7 @@ class GameState:
     wood: int = 60
     pop: int = 24
     rep: int = 0
-    buildings: dict = field(default_factory=dict)   # key -> {"level", "done_at"}
+    buildings: dict = field(default_factory=dict)
     log: list = field(default_factory=list)
 
     # ---------- служебное ----------
@@ -86,38 +84,37 @@ class GameState:
         entry = self.buildings.setdefault(key, {"level": 0, "done_at": self.turn})
         entry["level"] += 1
         entry["done_at"] = self.turn + spec["build_time"]
-        self.say("🏗", f"Начато: {spec['name']}")
+        self.say(">", f"Начато: {spec['name']}")
         return True, "Стройка начата"
 
     # ---------- главный цикл хода ----------
     def process_turn(self):
-        rep_changes = 0
-        # 1. Доходы и содержание
+        rep_gain = 0
+        # 1. Доходы и содержание (только достроенные)
         for key, b in self.buildings.items():
             if b["done_at"] > self.turn:
                 continue
             spec = BUILDINGS[key]
             for res, amount in spec.get("income", {}).items():
                 setattr(self, res, getattr(self, res) + amount * b["level"])
-                rep_changes += spec.get("rep", 0) * b["level"]
+            rep_gain += spec.get("rep", 0) * b["level"]
             for res, amount in spec.get("upkeep", {}).items():
                 setattr(self, res, getattr(self, res) - amount * b["level"])
-        self.rep += rep_changes // 3 if rep_changes else 0
+        self.rep += rep_gain
 
         # 2. Население ест зерно и растёт
-        food_needed = self.pop
+        food_needed = self.pop // 2
         if self.grain >= food_needed:
             self.grain -= food_needed
             if self.grain > 0 and self.pop < self.capacity():
                 grown = max(1, (self.grain + self.money) // 150)
                 self.pop = min(self.pop + grown, self.capacity())
         else:
-            hungry = self.grain < food_needed // 2
-            self.grain = max(0, self.grain)
+            self.grain = 0  # голод: съедается всё до последнего зерна
             lost = max(1, self.pop // 20)
             self.pop = max(1, self.pop - lost)
             self.rep = max(0, self.rep - 1)
-            self.say("⚠", "Голод! Население убывает, репутация падает")
+            self.say("!", "Голод! Население убывает, репутация падает")
 
         # 3. Событие с шансом 35%
         if random.random() < 0.35:
@@ -132,7 +129,7 @@ class GameState:
                 self.grain = max(0, self.grain - 25)
             elif "моста" in text:
                 self.money = max(0, self.money - 50)
-            icon = {"good": "✨", "bad": "⚠", "neutral": "📅"}[kind]
+            icon = {"good": "+", "bad": "!", "neutral": "~"}[kind]
             self.say(icon, text)
 
         # 4. Границы
@@ -151,10 +148,14 @@ class GameState:
         try:
             with open(path, encoding="utf-8") as f:
                 data = json.load(f)
-            return cls(**data)
-        except (FileNotFoundError, json.JSONDecodeError):
+            known = {f.name for f in fields(cls)}
+            state = cls(**{k: v for k, v in data.items() if k in known})
+            state.buildings = {k: dict(v) for k, v in state.buildings.items()}
+            state.log = list(state.log)
+            return state
+        except Exception:
             return cls()
 
     def status_line(self):
-        return (f"💰{self.money}  🌾{self.grain}  🪵{self.wood}  "
-                f"👥{self.pop}/{self.capacity()}  🏛 {self.title()}")
+        return (f"Деньги:{self.money}  Зерно:{self.grain}  Дерево:{self.wood}  "
+                f"Люди:{self.pop}/{self.capacity()}  {self.title()}")
