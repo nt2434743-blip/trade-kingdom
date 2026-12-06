@@ -396,7 +396,7 @@ KV_SRC = r"""
 <BuildingCard@BoxLayout>:
     orientation: "vertical"
     size_hint_y: None
-    height: dp(102)
+    height: self.minimum_height  # делаем высоту адаптивной
     padding: [dp(8), dp(6)]
     spacing: dp(3)
     canvas.before:
@@ -628,10 +628,12 @@ ScreenManager:
     name: "city"
     FloatLayout:
         MenuBackground:
-        BoxLayout:
+        BoxLayout:  # <-- ЭТО ГЛАВНЫЙ КОНТЕЙНЕР
             orientation: "vertical"
-            padding: dp(8)
+            padding: dp(8)  # добавляем отступы по краям
             spacing: dp(6)
+            size_hint: (1, 0.9)  # ограничиваем высоту контейнера
+            pos_hint: {"top": 1}  # привязываем к верху экрана
             ResBar:
                 id: resbar
             Label:
@@ -658,6 +660,7 @@ ScreenManager:
                     color: 0.8, 0.82, 0.7, 1
             ScrollView:
                 do_scroll_x: False
+                size_hint_y: 0.6  # ограничиваем высоту скролла
                 GridLayout:
                     id: buildings_grid
                     cols: 2
