@@ -1,6 +1,7 @@
 # -*- coding: utf-8 -*-
 """Торговое королевство — UI на Kivy.
-Экраны: город (здания + лог) и стройка (что можно построить)."""
+Экраны: город (здания + лог, у каждого здания кнопка постройки/улучшения)
+и стройка (список возможных построек с ценами)."""
 import os, sys, traceback
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
@@ -54,7 +55,7 @@ try:
     from kivy.utils import platform as kivy_platform
     if kivy_platform == "android":
         Window.fullscreen = "auto"
-    
+
     from game import GameState, BUILDINGS
 except Exception:
     _crash_report(traceback.format_exc())
@@ -220,7 +221,7 @@ class CityScreen(Screen):
                 info = "  ".join(parts) or "Дохода нет"
                 if spec.get("cap"):
                     info += f"  вместимость +{spec['cap']}"
-            grid.add_widget(self._make_card(f"{spec['name']}  ур.{b['level']}", info))
+            grid.add_widget(self._make_row(key, f"{spec['name']}  ур.{b['level']}", info))
 
         lg = self.ids.log_grid
         lg.clear_widgets()
@@ -228,11 +229,37 @@ class CityScreen(Screen):
             lg.add_widget(self._make_line(line))
 
     def _make_card(self, title, info):
+        """Простая карточка без кнопки (для пустого города)."""
         from kivy.factory import Factory
         card = Factory.Card()
         card.ids["title_label"].text = title
         card.ids["info_label"].text = info
         return card
+
+    def _make_row(self, key, title, info):
+        """Карточка здания + кнопка постройки/улучшения рядом."""
+        from kivy.factory import Factory
+        from kivy.uix.boxlayout import BoxLayout
+        from kivy.uix.button import Button
+
+        s = App.get_running_app().state
+        row = BoxLayout(orientation="horizontal", size_hint_y=None,
+                        height=dp(72), spacing=dp(6))
+        card = Factory.Card()
+        card.ids["title_label"].text = title
+        card.ids["info_label"].text = info
+        row.add_widget(card)
+
+        already = s.buildings.get(key, {"level": 0})["level"]
+        btn = Button(text="Строить" if already == 0 else f"Ур.{already} → {already + 1}",
+                     font_size=dp(13), size_hint_x=0.32,
+                     background_normal="",
+                     background_color=(0.25, 0.45, 0.70, 1))
+        ok, _why = s.can_build(key)
+        btn.disabled = not ok
+        btn.bind(on_press=lambda inst, k=key: self.do_build(k))
+        row.add_widget(btn)
+        return row
 
     def _make_line(self, text):
         from kivy.uix.label import Label
@@ -240,6 +267,10 @@ class CityScreen(Screen):
                     size_hint_y=None, height=dp(20), halign="left")
         lab.bind(size=lambda inst, w: setattr(inst, "text_size", (w[0], None)))
         return lab
+
+    def do_build(self, key):
+        App.get_running_app().state.build(key)
+        self.refresh()
 
     def next_turn(self):
         App.get_running_app().state.process_turn()

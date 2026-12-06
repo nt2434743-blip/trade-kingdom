@@ -19,6 +19,14 @@ BUILDINGS = {
                 "cap": 30, "build_time": 1},
     "harbor":  {"name": "Порт",      "cost": {"money": 320, "wood": 90},
                 "income": {"money": 65}, "rep": 4, "build_time": 3},
+    "lumbermill": {
+        "name": "Лесопилка",
+        "cost": {"money": 40, "grain": 10},
+        "income": {"wood": 5},
+        "build_time": 2,
+        "rep": 1,
+    },
+
 }
 
 EVENTS = [
