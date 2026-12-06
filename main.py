@@ -185,12 +185,6 @@ ScreenManager:
             on_press: root.manager.current = "city"
 """
 
-try:
-    KV = Builder.load_string(KV_SRC)
-except Exception:
-    _crash_report(traceback.format_exc())
-    KV = None
-
 
 class CityScreen(Screen):
     def on_pre_enter(self, *args):
@@ -302,7 +296,9 @@ class KingdomApp(App):
     def build(self):
         self.state = GameState.load(self._save_path())
         self.title = "Торговое королевство"
-        return KV
+        # Разбор разметки выполняется ЗДЕСЬ, когда классы CityScreen и
+        # BuildScreen уже определены — иначе Factory не находит их и падает.
+        return Builder.load_string(KV_SRC)
 
     def on_start(self):
         # Первый экран получает on_pre_enter только при переключении,
