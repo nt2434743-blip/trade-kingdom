@@ -60,6 +60,7 @@ KV_SRC = r"""
 #:import dp kivy.metrics.dp
 
 <ResBar@BoxLayout>:
+    text: ""
     canvas.before:
         Color:
             rgba: 0.12, 0.13, 0.18, 1
@@ -68,7 +69,7 @@ KV_SRC = r"""
             size: self.size
     Label:
         id: res_label
-        text: ""
+        text: root.text
         font_size: dp(15)
         color: 0.95, 0.92, 0.8, 1
         bold: True
@@ -85,8 +86,6 @@ KV_SRC = r"""
     height: dp(72)
     padding: dp(10)
     spacing: dp(2)
-    title_label: title_label
-    info_label: info_label
     Label:
         id: title_label
         font_size: dp(16)
@@ -191,8 +190,14 @@ class CityScreen(Screen):
         self.refresh()
 
     def refresh(self):
+        # Спецификация kivy.lang: во время разбора разметки ScreenManager
+        # добавляет первый экран и диспатчит on_pre_enter ДО того,
+        # как применятся правила и заполнятся ids. Пропускаем этот ранний
+        # вызов: экран обновится из on_start и при следующих переключениях.
+        if not self.ids:
+            return
         s = App.get_running_app().state
-        self.ids.resbar.ids.res_label.text = s.status_line()
+        self.ids.resbar.text = s.status_line()
 
         grid = self.ids.buildings_grid
         grid.clear_widgets()
@@ -221,8 +226,8 @@ class CityScreen(Screen):
     def _make_card(self, title, info):
         from kivy.factory import Factory
         card = Factory.Card()
-        card.title_label.text = title
-        card.info_label.text = info
+        card.ids["title_label"].text = title
+        card.ids["info_label"].text = info
         return card
 
     def _make_line(self, text):
@@ -242,6 +247,8 @@ class BuildScreen(Screen):
         self.refresh()
 
     def refresh(self):
+        if not self.ids:
+            return
         s = App.get_running_app().state
         grid = self.ids.options_grid
         grid.clear_widgets()
@@ -259,8 +266,8 @@ class BuildScreen(Screen):
             rep_text = f" (+{rep_note} реп.)" if rep_note else ""
             info = f"Цена: {cost}   Доход: {income or '-'}   Стройка: {bt} х."
             card = Factory.Card()
-            card.title_label.text = f"{spec['name']}{rep_text}"
-            card.info_label.text = info
+            card.ids["title_label"].text = f"{spec['name']}{rep_text}"
+            card.ids["info_label"].text = info
 
             row = BoxLayout(orientation="horizontal", size_hint_y=None,
                             height=dp(72), spacing=dp(6))
@@ -296,13 +303,10 @@ class KingdomApp(App):
     def build(self):
         self.state = GameState.load(self._save_path())
         self.title = "Торговое королевство"
-        # Разбор разметки выполняется ЗДЕСЬ, когда классы CityScreen и
-        # BuildScreen уже определены — иначе Factory не находит их и падает.
         return Builder.load_string(KV_SRC)
 
     def on_start(self):
-        # Первый экран получает on_pre_enter только при переключении,
-        # поэтому на старте обновляем его вручную.
+        # ids к этому моменту полностью заполнены — обновляем первый экран.
         self.root.get_screen("city").refresh()
 
     def on_stop(self):
