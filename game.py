@@ -26,7 +26,6 @@ BUILDINGS = {
         "build_time": 2,
         "rep": 1,
     },
-
 }
 
 EVENTS = [
@@ -53,6 +52,7 @@ class GameState:
     rep: int = 0
     buildings: dict = field(default_factory=dict)
     log: list = field(default_factory=list)
+    save_name: str = "Без названия"
 
     # ---------- служебное ----------
     def title(self):
@@ -167,3 +167,30 @@ class GameState:
     def status_line(self):
         return (f"Деньги:{self.money}  Зерно:{self.grain}  Дерево:{self.wood}  "
                 f"Люди:{self.pop}/{self.capacity()}  {self.title()}")
+
+    def delta_line(self):
+        """Прогноз изменения ресурсов за следующий ход (без случайных событий)."""
+        money = grain = wood = rep = 0
+        for key, b in self.buildings.items():
+            if b["done_at"] > self.turn:
+                continue
+            spec = BUILDINGS[key]
+            for res, amount in spec.get("income", {}).items():
+                if res == "money":
+                    money += amount * b["level"]
+                elif res == "grain":
+                    grain += amount * b["level"]
+                elif res == "wood":
+                    wood += amount * b["level"]
+            rep += spec.get("rep", 0) * b["level"]
+        grain -= self.pop // 2  # население ест всегда
+        parts = []
+        if money:
+            parts.append(f"{money:+d} мон.")
+        if grain:
+            parts.append(f"{grain:+d} зерн.")
+        if wood:
+            parts.append(f"{wood:+d} дер.")
+        if rep:
+            parts.append(f"+{rep} реп.")
+        return "За ход: " + ("  ".join(parts) if parts else "изменений нет")
