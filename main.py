@@ -50,7 +50,11 @@ try:
     from kivy.lang import Builder
     from kivy.metrics import dp
     from kivy.uix.screenmanager import ScreenManager, Screen
-
+    from kivy.core.window import Window
+    from kivy.utils import platform as kivy_platform
+    if kivy_platform == "android":
+        Window.fullscreen = "auto"
+    
     from game import GameState, BUILDINGS
 except Exception:
     _crash_report(traceback.format_exc())
