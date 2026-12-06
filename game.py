@@ -1,196 +1,255 @@
 # -*- coding: utf-8 -*-
-"""Торговое королевство — игровой движок.
-Чистый Python: без Kivy, без библиотек. Один и тот же файл
-работает на ПК и внутри APK."""
-import json, random
-from dataclasses import dataclass, field, fields
+"""Торговое королевство — игровая логика: ресурсы, здания, ходы, события.
 
-# ---------- Каталог зданий ----------
+Ресурсы: деньги, зерно, дерево, железо. Отдельно: люди и репутация.
+Каждый уровень здания стоит в 1.8 раза дороже предыдущего (округление до 5).
+Доход здания растёт линейно с уровнем.
+Кухня — переработчик: ест зерно и железо, продаёт готовую еду за деньги.
+Если сырья не хватает — работает вполсилы пропорционально имеющемуся.
+"""
+import json
+import random
+
+COST_GROWTH = 1.8  # во сколько раз уровень N+1 дороже уровня N
+
+
+def _round5(x):
+    return int(round(x / 5.0)) * 5
+
+
+def scaled_cost(base_cost, level):
+    """Стоимость постройки уровня level: level=0 — первая, 1 — улучшение и т.д."""
+    mult = COST_GROWTH ** level
+    return {res: max(_round5(v * mult), 1) for res, v in base_cost.items()}
+
+
 BUILDINGS = {
-    "market":  {"name": "Рынок",     "cost": {"money": 120, "wood": 10},
-                "income": {"money": 15}, "rep": 1,  "build_time": 0},
-    "mill":    {"name": "Мельница",  "cost": {"money": 90, "wood": 25},
-                "income": {"grain": 20}, "build_time": 0},
-    "forge":   {"name": "Кузница",   "cost": {"money": 180, "wood": 40},
-                "income": {"money": 34}, "rep": 1, "build_time": 1},
-    "tavern":  {"name": "Таверна",   "cost": {"money": 110, "wood": 30},
-                "income": {"money": 6}, "rep": 3, "build_time": 0},
-    "granary": {"name": "Амбар",     "cost": {"money": 140, "wood": 50},
-                "cap": 30, "build_time": 1},
-    "harbor":  {"name": "Порт",      "cost": {"money": 320, "wood": 90},
-                "income": {"money": 65}, "rep": 4, "build_time": 3},
     "lumbermill": {
         "name": "Лесопилка",
-        "cost": {"money": 40, "grain": 10},
-        "income": {"wood": 5},
+        "cost": {"money": 20},
+        "income": {"wood": 3},
+        "build_time": 1,
+    },
+    "mill": {
+        "name": "Мельница",
+        "cost": {"money": 30, "wood": 10},
+        "income": {"grain": 4},
+        "build_time": 1,
+    },
+    "market": {
+        "name": "Рынок",
+        "cost": {"money": 40},
+        "income": {"money": 8},
+        "build_time": 1,
+    },
+    "mine": {
+        "name": "Шахта",
+        "cost": {"money": 50, "wood": 20},
+        "income": {"iron": 2},
         "build_time": 2,
+    },
+    "kitchen": {
+        "name": "Кухня",
+        "cost": {"money": 70, "wood": 30, "iron": 5},
+        "income": {"money": 25, "grain": -8, "iron": -2},
         "rep": 1,
+        "build_time": 2,
+    },
+    "granary": {
+        "name": "Амбар",
+        "cost": {"money": 40, "wood": 15},
+        "income": {},
+        "cap": 8,
+        "build_time": 1,
+    },
+    "tavern": {
+        "name": "Таверна",
+        "cost": {"money": 90, "wood": 35, "iron": 10},
+        "income": {"money": 12},
+        "rep": 2,
+        "build_time": 3,
+    },
+    "harbor": {
+        "name": "Гавань",
+        "cost": {"money": 160, "wood": 70, "iron": 30},
+        "income": {"money": 28},
+        "rep": 4,
+        "build_time": 4,
     },
 }
 
-EVENTS = [
-    ("good", "Урожайный год: +30 зерна"),
-    ("good", "Караван привёз подарки: +60 монет"),
-    ("bad",  "Засуха: -40 зерна"),
-    ("bad",  "Крысы в амбаре: -25 зерна"),
-    ("bad",  "Ремонт моста: казна -50 монет"),
-    ("neutral", "Гильдия купцов просит снизить цену на зерно"),
-]
 
-REP_TITLES = [(60, "Легендарный"), (30, "Уважаемый"), (15, "Известный"),
-              (5, "Скромный"), (0, "Безвестный")]
-
-
-@dataclass
 class GameState:
-    turn: int = 1
-    year: int = 1200
-    money: int = 200
-    grain: int = 120
-    wood: int = 60
-    pop: int = 24
-    rep: int = 0
-    buildings: dict = field(default_factory=dict)
-    log: list = field(default_factory=list)
-    save_name: str = "Без названия"
+    """Состояние королевства: ресурсы, постройки, журнал событий."""
 
-    # ---------- служебное ----------
-    def title(self):
-        for threshold, name in REP_TITLES:
-            if self.rep >= threshold:
-                return name
-        return "Безвестный"
+    def __init__(self):
+        self.save_name = ""
+        self.turn = 1
+        self.money = 100
+        self.grain = 15
+        self.wood = 15
+        self.iron = 0
+        self.pop = 5
+        self.rep = 0
+        self.buildings = {}  # key -> {"level": int, "done_at": int}
+        self.log = []
 
+    # ---------- производные показатели ----------
     def capacity(self):
-        base = 60
+        """Вместимость: базовые 10 + амбары (только достроенные)."""
+        cap = 10
         for key, b in self.buildings.items():
-            if b["done_at"] <= self.turn:
-                base += BUILDINGS[key].get("cap", 0) * b["level"]
-        return base
+            spec = BUILDINGS.get(key)
+            if spec and spec.get("cap") and b["done_at"] <= self.turn:
+                cap += spec["cap"] * b["level"]
+        return cap
 
-    def say(self, icon, text):
-        self.log.append(f"{icon} Ход {self.turn}: {text}")
-        self.log = self.log[-30:]
+    def cost_for(self, key):
+        """Стоимость следующего уровня здания (с учётом роста)."""
+        spec = BUILDINGS[key]
+        b = self.buildings.get(key)
+        level = b["level"] if b else 0
+        return scaled_cost(spec["cost"], level)
 
-    # ---------- проверки ----------
+    def is_building(self, key):
+        b = self.buildings.get(key)
+        return b is not None and b["done_at"] > self.turn
+
+    # ---------- действия ----------
     def can_build(self, key):
+        """(можно ли, причина отказа)."""
         if key not in BUILDINGS:
-            return False, "Нет такого здания"
-        cost = BUILDINGS[key]["cost"]
-        for res, amount in cost.items():
-            if getattr(self, res) < amount:
-                return False, f"Не хватает {res}"
+            return False, "нет такого здания"
+        if self.is_building(key):
+            return False, "уже строится"
+        for res, need in self.cost_for(key).items():
+            if getattr(self, res) < need:
+                return False, f"не хватает {res}"
         return True, ""
 
     def build(self, key):
-        ok, why = self.can_build(key)
+        ok, _why = self.can_build(key)
         if not ok:
-            return False, why
-        spec = BUILDINGS[key]
-        for res, amount in spec["cost"].items():
-            setattr(self, res, getattr(self, res) - amount)
-        entry = self.buildings.setdefault(key, {"level": 0, "done_at": self.turn})
-        entry["level"] += 1
-        entry["done_at"] = self.turn + spec["build_time"]
-        self.say(">", f"Начато: {spec['name']}")
-        return True, "Стройка начата"
+            return False
+        for res, need in self.cost_for(key).items():
+            setattr(self, res, getattr(self, res) - need)
+        b = self.buildings.get(key) or {"level": 0, "done_at": 0}
+        b["level"] += 1
+        b["done_at"] = self.turn + BUILDINGS[key]["build_time"]
+        self.buildings[key] = b
+        self._log(f"Начата стройка: {BUILDINGS[key]['name']}")
+        return True
 
-    # ---------- главный цикл хода ----------
+    # ---------- ход ----------
     def process_turn(self):
-        rep_gain = 0
-        # 1. Доходы и содержание (только достроенные)
-        for key, b in self.buildings.items():
-            if b["done_at"] > self.turn:
-                continue
-            spec = BUILDINGS[key]
-            for res, amount in spec.get("income", {}).items():
-                setattr(self, res, getattr(self, res) + amount * b["level"])
-            rep_gain += spec.get("rep", 0) * b["level"]
-            for res, amount in spec.get("upkeep", {}).items():
-                setattr(self, res, getattr(self, res) - amount * b["level"])
-        self.rep += rep_gain
-
-        # 2. Население ест зерно и растёт
-        food_needed = self.pop // 2
-        if self.grain >= food_needed:
-            self.grain -= food_needed
-            if self.grain > 0 and self.pop < self.capacity():
-                grown = max(1, (self.grain + self.money) // 150)
-                self.pop = min(self.pop + grown, self.capacity())
-        else:
-            self.grain = 0  # голод: съедается всё до последнего зерна
-            lost = max(1, self.pop // 20)
-            self.pop = max(1, self.pop - lost)
-            self.rep = max(0, self.rep - 1)
-            self.say("!", "Голод! Население убывает, репутация падает")
-
-        # 3. Событие с шансом 35%
-        if random.random() < 0.35:
-            kind, text = random.choice(EVENTS)
-            if "зерна" in text and kind == "good":
-                self.grain += 30
-            elif "монет" in text and kind == "good":
-                self.money += 60
-            elif "Засуха" in text:
-                self.grain = max(0, self.grain - 40)
-            elif "Крысы" in text:
-                self.grain = max(0, self.grain - 25)
-            elif "моста" in text:
-                self.money = max(0, self.money - 50)
-            icon = {"good": "+", "bad": "!", "neutral": "~"}[kind]
-            self.say(icon, text)
-
-        # 4. Границы
-        self.money = max(0, self.money)
         self.turn += 1
-        if self.turn % 12 == 0:
-            self.year += 1
+        self._apply_income()
+        self._population_step()
+        self._events()
+        self.money = max(0, self.money)
+        self.grain = max(0, self.grain)
+        self.wood = max(0, self.wood)
+        self.iron = max(0, self.iron)
+        self.pop = max(0, self.pop)
 
-    # ---------- сохранение ----------
-    def save(self, path="save.json"):
+    def _apply_income(self):
+        """Доходы и расходы достроенных зданий. Потребители работают вполсилы,
+        если сырья меньше нужного: и расход, и доход пропорционально меньше."""
+        for key, b in self.buildings.items():
+            spec = BUILDINGS.get(key)
+            if not spec or b["done_at"] > self.turn:
+                continue
+            lvl = b["level"]
+            production = {r: v * lvl for r, v in spec.get("income", {}).items() if v > 0}
+            needs = {r: -v * lvl for r, v in spec.get("income", {}).items() if v < 0}
+            ratio = 1.0
+            for res, need in needs.items():
+                if need > 0:
+                    ratio = min(ratio, getattr(self, res) / need)
+            if ratio < 1:
+                self._log(f"{spec['name']} работает вполсилы: не хватает сырья")
+            for res, need in needs.items():
+                setattr(self, res, getattr(self, res) - need * ratio)
+            for res, val in production.items():
+                setattr(self, res, getattr(self, res) + val * ratio)
+            rep = spec.get("rep", 0) * lvl
+            if rep and ratio > 0:
+                self.rep += rep
+
+    def _population_step(self):
+        """Люди едят (pop // 2), платят налог (pop // 3) и прирастают,
+        если зерна с запасом и есть место."""
+        self.grain -= self.pop // 2
+        if self.grain < 0:
+            self.grain = 0
+            if self.pop > 0:
+                self.pop -= 1
+                self._log("Голод! Жители покидают королевство")
+        else:
+            self.money += self.pop // 3  # налог с жителей
+            if self.grain >= 6 + self.pop and self.pop < self.capacity():
+                self.pop += 1
+
+    def _events(self):
+        roll = random.random()
+        if roll < 0.06:
+            self.grain += 10
+            self._log("Урожайный год: +10 зерна")
+        elif roll < 0.11:
+            self.grain = int(self.grain * 0.75)
+            self._log("Засуха: часть зерна погибла")
+        elif roll < 0.16:
+            self.grain = int(self.grain * 0.80)
+            self._log("Крысы в амбарах: потери зерна")
+        elif roll < 0.20:
+            self.money += 15
+            self._log("Найден клад: +15 монет")
+        elif roll < 0.23:
+            self.money += 20
+            self._log("Прибыл купеческий караван: +20 монет")
+        elif roll < 0.27:
+            self.iron += 5
+            self._log("Рудная жила: +5 железа")
+
+    def _log(self, text):
+        self.log.append(f"Ход {self.turn}: {text}")
+        self.log = self.log[-30:]
+
+    # ---------- сохранение (с миграцией старых слотов) ----------
+    def save(self, path):
+        data = {
+            "save_name": self.save_name,
+            "turn": self.turn,
+            "money": self.money,
+            "grain": self.grain,
+            "wood": self.wood,
+            "iron": self.iron,
+            "pop": self.pop,
+            "rep": self.rep,
+            "buildings": {k: dict(v) for k, v in self.buildings.items()},
+            "log": self.log[-30:],
+        }
         with open(path, "w", encoding="utf-8") as f:
-            json.dump(self.__dict__, f, ensure_ascii=False)
+            json.dump(data, f, ensure_ascii=False)
 
     @classmethod
-    def load(cls, path="save.json"):
-        try:
-            with open(path, encoding="utf-8") as f:
-                data = json.load(f)
-            known = {f.name for f in fields(cls)}
-            state = cls(**{k: v for k, v in data.items() if k in known})
-            state.buildings = {k: dict(v) for k, v in state.buildings.items()}
-            state.log = list(state.log)
-            return state
-        except Exception:
-            return cls()
-
-    def status_line(self):
-        return (f"Деньги:{self.money}  Зерно:{self.grain}  Дерево:{self.wood}  "
-                f"Люди:{self.pop}/{self.capacity()}  {self.title()}")
-
-    def delta_line(self):
-        """Прогноз изменения ресурсов за следующий ход (без случайных событий)."""
-        money = grain = wood = rep = 0
-        for key, b in self.buildings.items():
-            if b["done_at"] > self.turn:
+    def load(cls, path):
+        with open(path, encoding="utf-8") as f:
+            data = json.load(f)
+        s = cls()
+        s.save_name = data.get("save_name", "")
+        s.turn = int(data.get("turn", 1))
+        s.money = int(data.get("money", 100))
+        s.grain = int(data.get("grain", 15))
+        s.wood = int(data.get("wood", 15))
+        s.iron = int(data.get("iron", 0))          # старые слоты: железа нет -> 0
+        s.pop = int(data.get("pop", 5))
+        s.rep = int(data.get("rep", 0))
+        s.buildings = {}
+        for key, b in data.get("buildings", {}).items():
+            if key not in BUILDINGS:  # кузница из старых слотов выпадает
                 continue
-            spec = BUILDINGS[key]
-            for res, amount in spec.get("income", {}).items():
-                if res == "money":
-                    money += amount * b["level"]
-                elif res == "grain":
-                    grain += amount * b["level"]
-                elif res == "wood":
-                    wood += amount * b["level"]
-            rep += spec.get("rep", 0) * b["level"]
-        grain -= self.pop // 2  # население ест всегда
-        parts = []
-        if money:
-            parts.append(f"{money:+d} мон.")
-        if grain:
-            parts.append(f"{grain:+d} зерн.")
-        if wood:
-            parts.append(f"{wood:+d} дер.")
-        if rep:
-            parts.append(f"+{rep} реп.")
-        return "За ход: " + ("  ".join(parts) if parts else "изменений нет")
+            s.buildings[key] = {"level": int(b.get("level", 1)),
+                                "done_at": int(b.get("done_at", 0))}
+        s.log = list(data.get("log", []))
+        return s

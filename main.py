@@ -2,7 +2,7 @@
 # Торговое королевство — UI на Kivy.
 # Все экраны в едином стиле: вечернее небо, крепостная стена,
 # скруглённые кнопки, полупрозрачные панели.
-# Все здания видны сразу в две колонки БЕЗ прокрутки даже на 360x640 dp.
+# 8 зданий = ровно 4 ряда по 2 колонки: влезает в телефон без прокрутки.
 # Ходы проходят автоматически каждые 10 секунд; автосохранение в слот.
 import os, sys, json, math, random, struct, wave, traceback
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -133,17 +133,14 @@ class SoundSlider(Widget):
         track_h = dp(10)
         cy = self.center_y
         with c:
-            # Дорожка
             Color(0.13, 0.15, 0.22, 1)
             RoundedRectangle(pos=(self.x, cy - track_h / 2), size=(w, track_h),
                              radius=[track_h / 2])
-            # Заполнение (до ручки)
             fill_w = w * self.value / 100.0
             if fill_w > 1:
                 Color(0.35, 0.65, 0.45, 1)
                 RoundedRectangle(pos=(self.x, cy - track_h / 2),
                                  size=(fill_w, track_h), radius=[track_h / 2])
-            # Ручка
             Color(0.95, 0.92, 0.82, 1)
             r = dp(14)
             kx = self.x + w * self.value / 100.0
@@ -194,8 +191,6 @@ class MenuBackground(Widget):
         w, h = self.size
         if w < 2 or h < 2:
             return
-
-        # Небо: плавный градиент из полос (синий вечер -> тёплый закат у земли)
         bands = 16
         top = (0.06, 0.08, 0.17)
         bottom = (0.42, 0.28, 0.26)
@@ -206,8 +201,6 @@ class MenuBackground(Widget):
                 Color(col[0], col[1], col[2], 1)
                 Rectangle(pos=(0, h * (1 - (i + 1) / bands)),
                           size=(w, h / bands + 1))
-
-        # Звёзды: позиции фиксированы (заданы зерном), не мерцают от запуска к запуску
         rnd = random.Random(7)
         with c:
             Color(1, 1, 1, 0.65)
@@ -216,8 +209,6 @@ class MenuBackground(Widget):
                 y = rnd.uniform(h * 0.28, h * 0.95)
                 r = rnd.uniform(0.8, 2.1)
                 Ellipse(pos=(x - r, y - r), size=(2 * r, 2 * r))
-
-        # Луна с мягким ореолом
         with c:
             Color(0.95, 0.93, 0.82, 0.10)
             r_glow = dp(46)
@@ -227,8 +218,6 @@ class MenuBackground(Widget):
             r_moon = dp(19)
             Ellipse(pos=(w * 0.76 - r_moon, h * 0.80 - r_moon),
                     size=(2 * r_moon, 2 * r_moon))
-
-        # Силуэт крепостной стены с зубцами и двумя башнями с окнами
         dark = (0.085, 0.075, 0.11, 1)
         wall_h = dp(50)
         with c:
@@ -245,7 +234,6 @@ class MenuBackground(Widget):
                 for _ in range(3):
                     Rectangle(pos=(mx, dp(92)), size=(dp(10), dp(10)))
                     mx += dp(15)
-            # Тёплые окна башен
             Color(1, 0.72, 0.30, 0.55)
             for fx in (0.13, 0.63):
                 wx = w * fx + dp(15)
@@ -277,6 +265,7 @@ STRINGS = {
         "in_menu": "В меню",
         "price": "Цена: {c}",
         "gives": "Даёт: {i}",
+        "eats": "Тратит: {c}",
         "capacity": "вместим. +{c}",
         "build_time": "стройка {t} х.",
         "build": "Строить",
@@ -285,12 +274,13 @@ STRINGS = {
         "under_construction": "Стройка: ещё {t} ход(ов)",
         "upgr_cost": "Улучшение: {c}",
         "no_income": "Дохода нет",
-        "u_m": "мон.", "u_w": "дер.", "u_g": "зерн.",
+        "u_m": "мон.", "u_w": "дер.", "u_g": "зерн.", "u_i": "жел.",
         "per_turn": "/ход",
         "lvl": "ур.",
         "timer": "ход {t} · след. через {s} с",
         "unnamed": "Королевство без имени",
-        "money": "Деньги", "grain_res": "Зерно", "wood_res": "Дерево", "people": "Люди",
+        "money": "Деньги", "grain_res": "Зерно", "wood_res": "Дерево",
+        "iron_res": "Железо", "people": "Люди",
         "rep_0": "Безвестный", "rep_5": "Скромный", "rep_15": "Известный",
         "rep_30": "Уважаемый", "rep_60": "Легендарный",
         "delta_prefix": "За ход:",
@@ -319,6 +309,7 @@ STRINGS = {
         "in_menu": "Menu",
         "price": "Price: {c}",
         "gives": "Gives: {i}",
+        "eats": "Uses: {c}",
         "capacity": "capacity +{c}",
         "build_time": "build {t} t.",
         "build": "Build",
@@ -327,12 +318,13 @@ STRINGS = {
         "under_construction": "Building: {t} more turn(s)",
         "upgr_cost": "Upgrade: {c}",
         "no_income": "No income",
-        "u_m": "coins", "u_w": "wood", "u_g": "grain",
+        "u_m": "coins", "u_w": "wood", "u_g": "grain", "u_i": "iron",
         "per_turn": "/turn",
         "lvl": "lv.",
         "timer": "turn {t} · next in {s} s",
         "unnamed": "Unnamed kingdom",
-        "money": "Money", "grain_res": "Grain", "wood_res": "Wood", "people": "People",
+        "money": "Money", "grain_res": "Grain", "wood_res": "Wood",
+        "iron_res": "Iron", "people": "People",
         "rep_0": "Unknown", "rep_5": "Modest", "rep_15": "Well-known",
         "rep_30": "Respected", "rep_60": "Legendary",
         "delta_prefix": "Per turn:",
@@ -342,8 +334,9 @@ STRINGS = {
 }
 
 BUILDING_NAMES_EN = {
-    "market": "Market", "mill": "Mill", "forge": "Forge", "tavern": "Tavern",
+    "market": "Market", "mill": "Mill", "mine": "Mine", "kitchen": "Kitchen",
     "granary": "Granary", "harbor": "Harbor", "lumbermill": "Lumber mill",
+    "tavern": "Tavern",
 }
 
 
@@ -355,7 +348,8 @@ def tr(key, **kw):
 
 
 def unit(res):
-    return {"money": tr("u_m"), "wood": tr("u_w"), "grain": tr("u_g")}.get(res, res)
+    return {"money": tr("u_m"), "wood": tr("u_w"),
+            "grain": tr("u_g"), "iron": tr("u_i")}.get(res, res)
 
 
 def bname(key, spec):
@@ -436,13 +430,6 @@ KV_SRC = r"""
         height: dp(34)
         font_size: dp(12)
         fill_color: 0.22, 0.45, 0.68, 1
-
-<BigButton@SButton>:
-    size_hint_y: None
-    height: dp(52)
-    font_size: dp(16)
-    background_normal: ""
-    background_color: 0.25, 0.45, 0.70, 1
 
 <MenuButton>:
     background_normal: ""
@@ -562,7 +549,6 @@ ScreenManager:
                 id: name_input
                 multiline: False
                 write_tab: False
-            # Слоты: обычный контейнер без прокрутки — их всего три
             BoxLayout:
                 orientation: "vertical"
                 spacing: dp(10)
@@ -574,7 +560,6 @@ ScreenManager:
                     height: self.minimum_height
                     spacing: dp(10)
                 Widget:
-            # Назад — узкая кнопка внизу по центру, как "Выход" в меню
             AnchorLayout:
                 anchor_x: "center"
                 anchor_y: "bottom"
@@ -606,7 +591,6 @@ ScreenManager:
                 color: 1, 0.84, 0.42, 1
                 size_hint_y: None
                 height: dp(34)
-            # Полупрозрачная тёмная панель с пунктами настроек
             BoxLayout:
                 orientation: "vertical"
                 size_hint_y: 1
@@ -680,7 +664,6 @@ ScreenManager:
                     size_hint_y: None
                     height: self.minimum_height
                     spacing: dp(6)
-            # Лог на тёмной полупрозрачной панели + кнопка "В меню"
             BoxLayout:
                 size_hint_y: None
                 height: dp(80)
@@ -763,18 +746,27 @@ class CityScreen(Screen):
     def _status_text(self, s):
         """Строка ресурсов, переведённая на текущий язык интерфейса."""
         return (f"{tr('money')}: {s.money}  {tr('grain_res')}: {s.grain}  "
-                f"{tr('wood_res')}: {s.wood}  {tr('people')}: {s.pop}/{s.capacity()}  "
-                f"{rep_title(s.rep)}")
+                f"{tr('wood_res')}: {s.wood}  {tr('iron_res')}: {s.iron}  "
+                f"{tr('people')}: {s.pop}/{s.capacity()}  {rep_title(s.rep)}")
 
-    def _cost_text(self, spec):
-        return ", ".join(f"{v} {unit(res)}" for res, v in spec["cost"].items())
+    def _cost_text(self, cost):
+        return ", ".join(f"{v} {unit(res)}" for res, v in cost.items())
 
-    def _income_text(self, spec):
-        return " ".join(f"+{v} {unit(r)}{tr('per_turn')}"
-                        for r, v in spec.get("income", {}).items())
+    def _income_text(self, spec, lvl):
+        """Описание дохода/расхода здания на уровне lvl."""
+        inc = spec.get("income", {})
+        pos = " ".join(f"+{v * lvl} {unit(r)}" for r, v in inc.items() if v > 0)
+        neg = " ".join(f"{-v * lvl} {unit(r)}" for r, v in inc.items() if v < 0)
+        parts = []
+        if pos:
+            parts.append(tr("gives", i=pos))
+        if neg:
+            parts.append(tr("eats", c=neg))
+        return " · ".join(parts) or tr("no_income")
 
     def _delta_text(self, s):
-        """Чистый прирост ресурсов за следующий ход (без случайных событий)."""
+        """Чистый прирост ресурсов за следующий ход (без случайных событий).
+        Учитывает доходы зданий, налог с жителей и еду населения."""
         totals = {}
         rep = 0
         for key, b in s.buildings.items():
@@ -783,7 +775,8 @@ class CityScreen(Screen):
             for res, amount in BUILDINGS[key].get("income", {}).items():
                 totals[res] = totals.get(res, 0) + amount * b["level"]
             rep += BUILDINGS[key].get("rep", 0) * b["level"]
-        totals["grain"] = totals.get("grain", 0) - s.pop // 2  # люди едят всегда
+        totals["money"] = totals.get("money", 0) + s.pop // 3   # налог с жителей
+        totals["grain"] = totals.get("grain", 0) - s.pop // 2   # люди едят всегда
         parts = [f"{v:+d} {unit(r)}" for r, v in totals.items() if v]
         if rep:
             parts.append(f"+{rep} {tr('rep_short')}")
@@ -792,21 +785,17 @@ class CityScreen(Screen):
 
     def _make_card(self, key, spec):
         """Карточка здания: название, ровно 2 строки инфо, кнопка действия.
-        Две строки — требование компоновки: карточка 102 dp, место ограничено,
-        поэтому цена+срок стройки и доход+вместимость сжаты в одну строку."""
+        Цена показывается для следующего уровня — с ростом стоимости."""
         s = App.get_running_app().state
         b = s.buildings.get(key)
         level = b["level"] if b else 0
 
         if level == 0:
             title = bname(key, spec)
-            line1 = tr("price", c=self._cost_text(spec))
+            line1 = tr("price", c=self._cost_text(s.cost_for(key)))
             if spec["build_time"]:
                 line1 += " · " + tr("build_time", t=spec["build_time"])
-            line2 = self._income_text(spec) or tr("no_income")
-            if spec.get("cap"):
-                line2 += " · " + tr("capacity", c=spec["cap"])
-            info = line1 + "\n" + line2
+            info = line1 + "\n" + self._income_text(spec, 1)
             btn_text = tr("build")
         elif b["done_at"] > s.turn:
             title = f"{bname(key, spec)}  {tr('lvl')}{level}"
@@ -814,11 +803,10 @@ class CityScreen(Screen):
             btn_text = tr("building")
         else:
             title = f"{bname(key, spec)}  {tr('lvl')}{level}"
-            line1 = self._income_text(spec) or tr("no_income")
+            info = self._income_text(spec, level)
             if spec.get("cap"):
-                line1 += " · " + tr("capacity", c=spec["cap"])
-            cost = self._cost_text(spec)
-            info = line1 + ("\n" + tr("upgr_cost", c=cost) if cost else "")
+                info += f" · {tr('capacity', c=spec['cap'] * level)}"
+            info += "\n" + tr("upgr_cost", c=self._cost_text(s.cost_for(key)))
             btn_text = tr("upgrade", n=level + 1)
 
         card = Factory.BuildingCard()
@@ -945,7 +933,6 @@ class KingdomApp(App):
             lab.bind(size=lambda inst, sz: setattr(inst, "text_size", (sz[0], None)))
             return lab
 
-        # Язык
         grid.add_widget(row_label(tr("language")))
         lang_btn = Factory.MenuButton()
         lang_btn.text = "Русский" if self.lang == "ru" else "English"
@@ -954,7 +941,6 @@ class KingdomApp(App):
         lang_btn.bind(on_press=lambda inst: self.cycle_language())
         grid.add_widget(lang_btn)
 
-        # Звук: свой ползунок — дорожка, заполнение, ручка
         self._sound_label = row_label(f"{tr('sound')}: {self.volume}%")
         grid.add_widget(self._sound_label)
         sl = Factory.SoundSlider()
@@ -1003,7 +989,6 @@ class KingdomApp(App):
         scr = self.root.get_screen("slots")
         scr.ids.slots_title.text = tr("new_game_header" if self.slots_mode == "new"
                                       else "load_header")
-        # Поле имени видно только в режиме новой игры
         scr.ids.name_input.height = dp(48) if self.slots_mode == "new" else dp(0)
         scr.ids.name_input.disabled = self.slots_mode != "new"
 
@@ -1013,32 +998,22 @@ class KingdomApp(App):
             info = self._slot_info(n)
             if self.slots_mode == "new":
                 if info is None:
-                    label = tr("slot_free", n=n)
-                    fill = (0.30, 0.55, 0.35, 1)
-                    enabled = True
+                    label, fill, enabled = tr("slot_free", n=n), (0.30, 0.55, 0.35, 1), True
                 elif info == "corrupt":
-                    label = tr("slot_corrupt_new", n=n)
-                    fill = (0.30, 0.55, 0.35, 1)
-                    enabled = True
+                    label, fill, enabled = tr("slot_corrupt_new", n=n), (0.30, 0.55, 0.35, 1), True
                 else:
                     label = tr("slot_busy", n=n, name=info.get("save_name", "?"),
                                turn=info.get("turn", "?"))
-                    fill = (0.30, 0.55, 0.35, 1)
-                    enabled = True
+                    fill, enabled = (0.30, 0.55, 0.35, 1), True
             else:
                 if info is None:
-                    label = tr("slot_empty", n=n)
-                    fill = (0.34, 0.34, 0.37, 1)
-                    enabled = False
+                    label, fill, enabled = tr("slot_empty", n=n), (0.34, 0.34, 0.37, 1), False
                 elif info == "corrupt":
-                    label = tr("slot_corrupt", n=n)
-                    fill = (0.34, 0.34, 0.37, 1)
-                    enabled = False
+                    label, fill, enabled = tr("slot_corrupt", n=n), (0.34, 0.34, 0.37, 1), False
                 else:
                     label = tr("slot_load", n=n, name=info.get("save_name", "?"),
                                turn=info.get("turn", "?"))
-                    fill = (0.22, 0.45, 0.68, 1)
-                    enabled = True
+                    fill, enabled = (0.22, 0.45, 0.68, 1), True
             btn = Factory.MenuButton()
             btn.text = label
             btn.fill_color = fill
